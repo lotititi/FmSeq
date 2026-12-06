@@ -33,7 +33,7 @@ uint32_t stepPos[32];       // 0x20004390 [?]
 // Chaque commande = deux valeurs envoyees a la suite : (numero de commande, donnee).
 // Commandes vues : 0 (potentiometre change, voir notifyPot), 5 (valeur banque 1 / pot 0, BPM ?),
 // 6 (index), 7, 9 (0..2), 10 (mapSet)
-void sendRaw(uint32_t v) { /* TODO : file inter-coeurs, ex. rp2040.fifo.push(v) */ }
+void sendRaw(uint32_t v) { rp2040.fifo.push(v); }   // FUN_100032de = rp2040.fifo.push [OK] (files de 8 mots)
 void sendCmd(uint8_t cmd, uint32_t value) { sendRaw(cmd); sendRaw(value); }
 
 // ---------- Potentiometres : FUN_10003c10 + FUN_100037e8 [OK pour la logique] ----------
@@ -138,8 +138,14 @@ void handleButtons() {
   /* b3 : appui long > 400 ms = bascule d'un drapeau ; appui court : valeur 0..2, sendCmd(9, v) */
 }
 
+// ---------- Coeur 1 : setup1() / loop1() [OK : le main() du core detecte leur presence] ----------
+// FUN_1000a804 = main() Arduino-Pico : appelle Serial.begin(115200), cree les 2 files rp2040.fifo,
+// lance le coeur 1 (pile de 8 Ko), puis setup() = FUN_10004620 et loop() = FUN_100045c0.
+void setup1() { /* FUN_100035fc -> FUN_1000691c : init ecran SSD1306 ("SSD1306 allocation failed", "S:", "M:", "1.35") */ }
+void loop1()  { /* TODO FUN_1000360c : lecture de rp2040.fifo (commandes 0,5,6,7,9,10) + affichage [+ son ?] */ }
+
 void setup() {
-  Serial.begin(115200);                    // [?] FUN_1000e62c
+  // Serial.begin(115200) est deja fait par le main() du core [OK]
   /* TODO : ecran SSD1306 (FUN_10003320 / FUN_1000691c), FUN_10005ac0, FUN_1000907c */
   b1.begin(14); b2.begin(15); b3.begin(19); b4.begin(18); b5.begin(23);
 }

@@ -6,9 +6,10 @@
 | 0x20000ec0 | table "long" par index (octets) | moyenne |
 | 0x20000ec8 | `mapSet` (0..3) | elevee |
 | 0x20000ecc / 0x20004598 | valeur courante / precedente de la banque 1 pot 0 (cmd 5) | moyenne |
-| 0x20001980 | objet file inter-coeurs (une file par coeur, 16 octets chacune) | elevee |
+| 0x20001980 | `rp2040.fifo` : 2 files de 8 mots de 4 octets (`queue_init(q,4,8)`) ; `push` = `FUN_100032de` | elevee |
+| 0x20001970 | objet `rp2040` du core Arduino-Pico | elevee |
 | 0x200019f8, 0x20001a10, 0x20001a28, 0x20001a40, 0x20001b4c | boutons b3, b4, b1, b2, b5 (24 octets chacun) | elevee |
-| 0x20001ae8 | objet de sortie texte (probablement `Serial`) | moyenne |
+| 0x20001ae8 | `Serial` (USB ; `Serial.begin(115200)` dans `main()`) | elevee |
 | 0x200039d4 | valeur 0..2 du bouton 3 (cmd 9) | moyenne |
 | 0x20003a08 | gros objet d'interface : 10 gammes + 32 libelles (`std::string`) | elevee |
 | 0x20004308 | valeurs brutes precedentes des potentiometres (8 x int, par banque) | elevee |
@@ -44,3 +45,13 @@
 ## Remarques
 - Les "banques" LOAD 0..3 ne sont PAS des presets sauvegardes : `FUN_10003dc4(n)` appelle `randomSeed(1000 + n)`
   puis affiche `loading: <1000+n>`. L'instrument est generatif : la banque choisit une graine aleatoire.
+
+## Fonctions du core / points d'entree
+| Adresse | Role |
+|---|---|
+| 0x1000a804 | `main()` Arduino-Pico (detecte setup1/loop1, cree les files, lance le coeur 1) |
+| 0x10004620 | `setup()` (coeur 0) |
+| 0x100045c0 | `loop()` (coeur 0) |
+| 0x100035fc | `setup1()` (coeur 1) : appelle `FUN_1000691c`, init de l'ecran SSD1306 |
+| 0x1000360c | `loop1()` (coeur 1) : a decompiler (lecteur de la file, moteur) |
+| 0x1000a728 | point d'entree du coeur 1 (code du core) |
