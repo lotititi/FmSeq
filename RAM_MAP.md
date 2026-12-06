@@ -1,0 +1,46 @@
+# Carte des adresses RAM identifiees (firmware d'origine)
+
+| Adresse | Contenu | Certitude |
+|---|---|---|
+| 0x20000e3c | `index` (0..6) | elevee |
+| 0x20000ec0 | table "long" par index (octets) | moyenne |
+| 0x20000ec8 | `mapSet` (0..3) | elevee |
+| 0x20000ecc / 0x20004598 | valeur courante / precedente de la banque 1 pot 0 (cmd 5) | moyenne |
+| 0x20001980 | objet file inter-coeurs (une file par coeur, 16 octets chacune) | elevee |
+| 0x200019f8, 0x20001a10, 0x20001a28, 0x20001a40, 0x20001b4c | boutons b3, b4, b1, b2, b5 (24 octets chacun) | elevee |
+| 0x20001ae8 | objet de sortie texte (probablement `Serial`) | moyenne |
+| 0x200039d4 | valeur 0..2 du bouton 3 (cmd 9) | moyenne |
+| 0x20003a08 | gros objet d'interface : 10 gammes + 32 libelles (`std::string`) | elevee |
+| 0x20004308 | valeurs brutes precedentes des potentiometres (8 x int, par banque) | elevee |
+| 0x200042c8 / 0x2000434c | valeurs mappees des potentiometres (2 copies ; 16 valeurs) | elevee |
+| 0x200045b0 | valeurs brutes courantes des potentiometres | elevee |
+| 0x2000484c | valeurs brutes sauvegardees (8 x short par banque) | elevee |
+| 0x20006c82 | valeur partagee (short) lue par l'autre coeur apres la cmd 0 | elevee |
+| 0x20006d5e | banque de potentiometres active | elevee |
+| 0x200071a5 | `isLFOMode` (bascule par appui long du bouton 3, affiche par la commande serie 'h') | elevee |
+| 0x200071a6 | `isLoadBFilter` (commande serie 'm') | elevee |
+| 0x200071a7 | `isMobiusMode` (commande serie 'a') | elevee |
+| 0x20000e35 | `isForcingRythMode` (commande serie 'n') | elevee |
+| 0x20000ed0 | `isFilterinRegisters` (commande serie 'f') | elevee |
+| 0x20000ed1 | `addressProcessor` (commande serie 'c') | elevee |
+| 0x20000ec7 | `audioOutVolume` (commandes serie 'x' et 'z') | elevee |
+| 0x20006f97 | `complexity` (commande serie 'v') | elevee |
+| 0x200072aa | `potBank` (0/1) | elevee |
+| 0x200072ab | graine aleatoire ? | faible |
+| 0x100199fc | table (min,max) des potentiometres, 2 banques x 8 | elevee |
+
+## Banque 0 (pots 0..7) / Banque 1
+| Pot | Banque 0 | Banque 1 |
+|---|---|---|
+| 0 | 0 -> 63 | 80 -> 160 (BPM ?) |
+| 1 | 152 -> 190 | 40 -> 5000 |
+| 2 | 5 -> 64 | 0 -> 100 |
+| 3 | 32 -> 0 (inverse) | 0 -> 31 |
+| 4 | 128 -> 160 | -15 -> +15 |
+| 5 | 0 -> 255 | -15 -> +15 |
+| 6 | 0 -> 63 | -15 -> +15 |
+| 7 | 0 -> 63 | -15 -> +15 |
+
+## Remarques
+- Les "banques" LOAD 0..3 ne sont PAS des presets sauvegardes : `FUN_10003dc4(n)` appelle `randomSeed(1000 + n)`
+  puis affiche `loading: <1000+n>`. L'instrument est generatif : la banque choisit une graine aleatoire.

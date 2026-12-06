@@ -1,0 +1,152 @@
+// Reconstruction PROVISOIRE du firmware OMNICYCLON / PERCUSEQ (RP2040, Arduino-Pico).
+// Legende : [OK]  = deduit directement du binaire (valeur lue)
+//           [?]   = hypothese a verifier
+//           [TODO]= fonction pas encore decompilee
+// Les noms sont deduits des textes affiches, pas du code d'origine.
+
+// ---------- Boutons : GPIO + anti-rebond 25 ms [OK] ----------
+struct Btn {
+  uint8_t pin; uint32_t debounceMs = 25;
+  bool pressed = false, changed = false; uint32_t since = 0, lastRaw = 0; bool raw = false;
+  void begin(uint8_t p) { pin = p; pinMode(p, INPUT_PULLUP); }          // [?] pull-up
+  void update() {
+    changed = false;
+    bool r = !digitalRead(pin);                                         // [?] actif a 0
+    if (r != raw) { raw = r; lastRaw = millis(); }
+    if (raw != pressed && millis() - lastRaw >= debounceMs) { pressed = raw; changed = true; since = millis(); }
+  }
+  bool released() { return changed && !pressed; }
+};
+Btn b1, b2, b3, b4, b5;     // GPIO 14, 15, 19, 18, 23 [OK] ; b5 = "shift"
+
+// ---------- Etat [adresses RAM d'origine en commentaire] ----------
+uint32_t idx = 0;           // 0x20000e3c, 0..6
+uint8_t  mapSet = 0;        // 0x20000ec8, 0..3
+uint8_t  potBank = 0;       // 0x200072aa, 0/1 -> aussi sur GPIO 20 [?]
+uint8_t  seedByte;          // 0x200072ab [?]
+uint8_t  longTable[7];      // 0x20000ec0 : nombre de pas par index [?]
+uint32_t stepPos[32];       // 0x20004390 [?]
+
+// ---------- Envoi de commandes a l'AUTRE coeur (FUN_100032de) [OK pour le principe] ----------
+// L'objet en 0x20001980 contient une file d'attente par coeur ; le code ecrit dans la file du
+// coeur oppose (registre SIO CPUID ^ 1) et reessaie tant que la file est pleine.
+// Chaque commande = deux valeurs envoyees a la suite : (numero de commande, donnee).
+// Commandes vues : 0 (potentiometre change, voir notifyPot), 5 (valeur banque 1 / pot 0, BPM ?),
+// 6 (index), 7, 9 (0..2), 10 (mapSet)
+void sendRaw(uint32_t v) { /* TODO : file inter-coeurs, ex. rp2040.fifo.push(v) */ }
+void sendCmd(uint8_t cmd, uint32_t value) { sendRaw(cmd); sendRaw(value); }
+
+// ---------- Potentiometres : FUN_10003c10 + FUN_100037e8 [OK pour la logique] ----------
+// 8 potentiometres lus un par un (probable multiplexeur analogique : le RP2040 n'a que 4 entrees ADC),
+// sur 2 "banques" (potBank 0/1) = 16 parametres. ADC 12 bits (0..4095).
+struct Range { int lo, hi; };
+const Range POT_RANGE[2][8] = {            // table lue a 0x100199fc [OK]
+  { {0,63},{152,190},{5,64},{32,0},{128,160},{0,255},{0,63},{0,63} },        // banque 0
+  { {80,160},{40,5000},{0,100},{0,31},{-15,15},{-15,15},{-15,15},{-15,15} }  // banque 1 (pot 0 = BPM ?)
+};
+int      potRaw[2][8], potPrev[2][8], potValue[2][8], potSaved[2][8];
+uint8_t  activeBank = 0;
+volatile int16_t sharedPotValue;           // 0x20006c82 : lu par l'autre coeur
+
+int readPotRaw(int ch)            { return 0; /* TODO FUN_10003bb0 : selection du canal + analogRead */ }
+int filterPot(int raw, int old)   { return raw; /* TODO FUN_10003bf4 : lissage / hysteresis */ }
+
+// FUN_100037e8 : commande 0 = "un potentiometre a change"
+void notifyPot(uint8_t index, int16_t value) {
+  sendRaw(0); sendRaw(index);              // l'original ecrit la valeur APRES l'envoi
+  sharedPotValue = value;
+}
+
+void updatePots(uint8_t requestedBank) {
+  if (requestedBank == activeBank) {
+    for (int i = 0; i < 8; i++) {
+      potPrev[activeBank][i] = potRaw[activeBank][i];
+      potRaw[activeBank][i]  = filterPot(readPotRaw(i), potRaw[activeBank][i]);
+      if (potRaw[activeBank][i] != potPrev[activeBank][i]) {
+        const Range& r = POT_RANGE[activeBank][i];
+        potValue[activeBank][i] = map(potRaw[activeBank][i], 0, 4095, r.lo, r.hi);
+        notifyPot(i + activeBank * 8, potValue[activeBank][i]);
+      }
+    }
+  } else {                                 // changement de banque : "reprise de valeur"
+    for (int i = 0; i < 8; i++) potSaved[activeBank][i] = potRaw[activeBank][i];
+    activeBank = requestedBank;
+    for (int i = 0; i < 8; i++) {          // la valeur memorisee reste tant qu'on ne touche pas au pot
+      potRaw[activeBank][i] = potPrev[activeBank][i] = readPotRaw(i);
+    }
+  }
+}
+
+// ---------- Console serie USB : FUN_10004174 [OK pour la table des commandes] ----------
+// Table decodee a la main depuis le binaire (switch non recupere par Ghidra).
+int isMobiusMode, isLFOMode, isLoadBFilter, isForcingRythMode, isFilterinRegisters;
+int addressProcessor, audioOutVolume, complexity;     // tailles exactes a verifier
+void loadBank(uint8_t n) {                     // FUN_10003dc4 [OK]
+  randomSeed(1000 + n);                         // "banque" n = graine aleatoire 1000+n (FUN_10003234)
+  Serial.print("loading: "); Serial.println(1000 + n);
+}
+void saveBanks()         { /* TODO FUN_10003d50 : "init save" ... "end save" */ }
+
+void handleSerial() {
+  if (!Serial.available()) return;
+  char c = Serial.read();
+  switch (c) {
+    case '1': case '2': case '3': case '4':             // LOAD 0..3
+      Serial.print("LOAD "); Serial.println(c - '1'); loadBank(c - '1'); break;
+    case 'a': Serial.print("isMobiusMode: ");        /* + valeur [?] */ break;
+    case 'b': /* TODO FUN_100035dc */                 break;
+    case 'c': Serial.print("addressProcessor: ");    Serial.println(addressProcessor, DEC); break;
+    case 'f': Serial.print("isFilterinRegisters: "); /* + valeur, puis LOAD 0 [?] */ break;
+    case 'h': Serial.print("isLFOMode: ");           /* + valeur [?] */ break;
+    case 'm': Serial.print("isLoadBFilter: ");       /* + valeur [?] */ break;
+    case 'n': Serial.print("isForcingRythMode: ");   /* + valeur [?] */ break;
+    case 's': saveBanks();                            break;
+    case 'v': Serial.print("complexity: ");          /* + valeur [?] */ break;
+    case 'x': Serial.print("audioOutVolume: ");      /* + valeur [?] */ break;
+    case 'z': /* modifie audioOutVolume (probablement l'inverse de 'x') [?] */ break;
+    default: break;                                   // autres lettres ignorees
+  }
+}
+
+// ---------- Libelles de l'interface (FUN_10003320, objet 0x20003a08) [OK] ----------
+const char* SCALES[10] = { "CHRM","MIN","MAJ","PMIN","BLMI","PHRY","DORI","HRMI","MEMI","PMAJ" }; // gammes
+const char* PARAMS[]   = { "OFAD","MAPA","MAPB","MAPC","MUTA","FADE","DENS","SET","BPM","LFOS",
+  "LFOA","LMAT","ATTK","DECA","SUST","RELS","BPM ","OFFC","MIXM","MIXF","SCAL","BANK","NOTE",
+  "MIXB","XMAP","YMAP","DENS","KAOS","STER","LFOS","LFOD","LFOM" };
+
+// ---------- FUN_10003df0 : generation des positions [?] ----------
+void generateSteps(uint16_t size) {
+  randomSeed(seedByte + size);                    // FUN_10003234 [?]
+  uint32_t off = 0;
+  for (int i = 0; i < longTable[idx]; i++) {
+    stepPos[i] = off + random(32);                // FUN_1000320c(0x20) [?]
+    off += size * 8;
+  }
+}
+
+// ---------- FUN_10003900 : boutons [OK pour la logique] ----------
+void handleButtons() {
+  b1.update(); b2.update(); b3.update(); b4.update(); b5.update();
+  if (!b5.pressed) {
+    if (b4.released()) { idx = (idx == 0) ? 6 : idx - 1; sendCmd(6, longTable[idx]); }
+    if (b3.released()) { Serial.println("PERCUSEQ"); /* TODO FUN_10003684 */ }
+    return;
+  }
+  if (b1.released()) { potBank = !potBank; digitalWrite(20, potBank); }
+  if (b2.released()) { mapSet = (mapSet + 1) % 4; sendCmd(10, mapSet); }
+  if (b4.released()) { idx = (idx + 1) % 7;       sendCmd(6, longTable[idx]); }
+  /* b3 : appui long > 400 ms = bascule d'un drapeau ; appui court : valeur 0..2, sendCmd(9, v) */
+}
+
+void setup() {
+  Serial.begin(115200);                    // [?] FUN_1000e62c
+  /* TODO : ecran SSD1306 (FUN_10003320 / FUN_1000691c), FUN_10005ac0, FUN_1000907c */
+  b1.begin(14); b2.begin(15); b3.begin(19); b4.begin(18); b5.begin(23);
+}
+
+void loop() {
+  updatePots(potBank);   // FUN_10003c10 ; valeurs mappees stockees a partir de 0x2000434c
+  /* TODO : envoi de la commande 5 si potValue[1][0] a change, copie de 7 valeurs, */
+  handleSerial();        // FUN_10004174
+  handleButtons();
+}
