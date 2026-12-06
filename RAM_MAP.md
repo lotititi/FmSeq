@@ -34,6 +34,11 @@
 | 0x200045f4 | objet audio (probable `PWMAudio` : `setBuffers(4,32)`, rappel `FUN_100040fc`, `begin()`) | moyenne |
 | 0x20000ed4 | frequence d'echantillonnage ? (passee au moteur et a l'objet audio) | faible |
 | 0x20000ecc, 0x20000e30, 0x20000e2c | valeurs par defaut des pots 0..2 de la banque 1 | moyenne |
+| 0x20003ea8 | etat d'un accumulateur de phase 16 bits : phase (+8), increment (+0xc), initialises a 0 et 5 (LFO ?) | moyenne |
+| 0x20001c14 | date (ms) du dernier tick d'horloge | elevee |
+| 0x20001cc0 | compteur de ticks 0..3 (un pas tous les 4 ticks) | elevee |
+| 0x20006f96 | impulsion de declenchement en cours (drapeau) | elevee |
+| 0x20001cc4 | compteur de l'impulsion (arret apres 1024 boucles) | elevee |
 | 0x200072ab | graine aleatoire ? | faible |
 | 0x100199fc | table (min,max) des potentiometres, 2 banques x 8 | elevee |
 
@@ -69,14 +74,14 @@
 |---|---|---|---|
 | 0 | potentiometre change (`FUN_100037e8`) | `strb [ui+0xc]` | index du potentiometre (octet) |
 | 1 | non observee | `FUN_100069d4` (ecran "1 2 3 4 5 6 7 8 9") | aucun |
-| 4 | non observee | `FUN_10006988` | octet |
+| 4 | pas de sequence (`FUN_100043b0`) | `FUN_10006988` | octet |
 | 5 | banque 1 / pot 0 (BPM ?) | `FUN_100067b0` | 16 bits non signe |
 | 6 | index (boutons 4) | `FUN_100067fc` | 16 bits non signe |
 | 9 | bouton 3 (0..2) | `FUN_10006758` (texte "M:") | 16 bits non signe |
 | 10 | `mapSet` (bouton 2) | `FUN_10006700` (texte "S:") | 16 bits signe |
 | 2, 3, 7, 8 | 7 envoyee par `FUN_10003e90` | aucune (ignorees) | - |
 
-Le coeur 1 ne contient donc que de l'affichage : le moteur sonore est ailleurs (non encore localise).
+Le coeur 1 ne contient donc que de l'affichage : le moteur sonore est ailleurs (coeur 0, voir plus bas).
 
 ## Broches (modes lus dans `setup()`, Arduino : 0 INPUT, 1 OUTPUT, 2 INPUT_PULLUP, 3 INPUT_PULLDOWN)
 | GPIO | Mode | Role |
@@ -85,12 +90,21 @@ Le coeur 1 ne contient donc que de l'affichage : le moteur sonore est ailleurs (
 | 28 | INPUT | entree analogique (ADC2), probablement la sortie du multiplexeur de potentiometres |
 | 4 | INPUT_PULLDOWN | inconnu |
 | 11, 12, 13 | OUTPUT | inconnu (lignes de selection du multiplexeur ?) |
-| 2, 3, 8, 9, 16, 17 | OUTPUT | inconnu (sorties de declenchement ?) |
+| 8, 16, 25 | OUTPUT | sorties de declenchement : mises a 0 par `FUN_10003b40` apres 1024 boucles (25 = aussi la LED de la carte) |
+| 2, 3, 9, 17 | OUTPUT | inconnu |
 | 20 | OUTPUT | voyant, ecrit par le bouton 1 (potBank) |
 | 21 | OUTPUT | voyant, remis a 0 par l'appui long du bouton 3 |
-| 25 | OUTPUT | LED de la carte ? |
 
 ## Structure de loop() (coeur 0)
 - Chaque boucle : `FUN_100040fc`, `FUN_10003b40`, puis `FUN_10004518` ou `FUN_100045b4` selon `0x200071a4`.
 - Toutes les 512 boucles : `FUN_100036f4`.
 - Toutes les 16384 boucles : `FUN_100042fc` (potentiometres, console serie, boutons).
+
+## Moteur (coeur 0) : ce qui est confirme
+- **Audio** : `FUN_100040fc` (rappel enregistre sur l'objet `0x200045f4`) : tant que `FUN_10009004` renvoie vrai,
+  boucle de 4 trames : accumulateur de phase 16 bits, `FUN_1000664c(synth, &trame, 1)` pour rendre une trame stereo,
+  puis deux `FUN_100091c6(objet, (short)(valeur << 3), 1)` (gauche puis droite).
+- **Horloge interne** (`FUN_10004518`, drapeau `0x200071a4` = 0) : tick toutes les `60000 / BPM / 16` ms ; tous les 4 ticks, appel de `FUN_100043b0`.
+- **Pas de sequence** `FUN_100043b0` : appelle notamment `FUN_100037ac`, `FUN_10003e90`, `FUN_10003b84`, `FUN_100038b8` (32 pas), `FUN_10003f90`,
+  `FUN_1000320c` (random), `FUN_10003774`, `FUN_1000384c`, et envoie la commande 4 au coeur 1.
+- Autre mode (`FUN_100045b4`) : `FUN_100042fc` + `FUN_1000456c` a chaque boucle (source de declenchement alternative, non analysee).

@@ -31,7 +31,7 @@ uint32_t stepPos[32];       // 0x20004390 [?]
 // L'objet en 0x20001980 contient une file d'attente par coeur ; le code ecrit dans la file du
 // coeur oppose (registre SIO CPUID ^ 1) et reessaie tant que la file est pleine.
 // Chaque commande = deux valeurs envoyees a la suite : (numero de commande, donnee).
-// Commandes vues : 0 (potentiometre change, voir notifyPot), 5 (valeur banque 1 / pot 0, BPM ?),
+// Commandes vues : 0 (potentiometre change, voir notifyPot), 4 (pas de sequence), 5 (valeur banque 1 / pot 0, BPM ?),
 // 6 (index), 7, 9 (0..2), 10 (mapSet)
 void sendRaw(uint32_t v) { rp2040.fifo.push(v); }   // FUN_100032de = rp2040.fifo.push [OK] (files de 8 mots)
 void sendCmd(uint8_t cmd, uint32_t value) { sendRaw(cmd); sendRaw(value); }
@@ -150,7 +150,7 @@ void uiCommand(uint32_t cmd, uint32_t data) {      // FUN_10006b6c(ui, cmd, data
   switch (cmd) {
     case 0:  uiPotIndex = data;            break;  // potentiometre en cours de reglage
     case 1:  /* TODO FUN_100069d4(ui)  : ecran "1 2 3 4 5 6 7 8 9" */ break;
-    case 4:  /* TODO FUN_10006988(ui, (uint8_t)data) */ break;
+    case 4:  /* TODO FUN_10006988(ui, (uint8_t)data) : position du pas [?] */ break;
     case 5:  /* TODO FUN_100067b0(ui, (uint16_t)data) : valeur banque 1 / pot 0 */ break;
     case 6:  /* TODO FUN_100067fc(ui, (uint16_t)data) : index -> "long" */ break;
     case 9:  /* TODO FUN_10006758(ui, (uint16_t)data) : texte "M:" */ break;
@@ -191,12 +191,53 @@ void setup() {           // FUN_10004620 [OK]
   /* valeurs par defaut de la banque 1 (pots 0..2) retro-converties en brut, puis sendCmd(5, valeur) [OK] */
 }
 
+// ---------- Audio : rappel FUN_100040fc [OK pour la structure] ----------
+// 0x200045f4 = sortie audio stereo [probable PWMAudio]. A chaque boucle, tant que le tampon a de la place,
+// on rend 4 trames stereo et on les ecrit : echantillon 13 bits -> << 3 = 16 bits.
+struct Lfo { uint32_t phase, inc; };        // objet 0x20003ea8 : phase (+8) et increment (+0xc)
+Lfo lfo = { 0, 5 };                         // valeurs initiales lues dans les initialiseurs de globales [OK] ; role LFO [?]
+void synthRender(int32_t* frame, int n) { /* TODO FUN_1000664c(synth 0x20002868, frame, n) : produit gauche/droite */ }
+void audioWrite(int16_t v) { /* TODO FUN_100091c6 : pwm.write(v, true) */ }
+bool audioHasRoom()        { return false; /* TODO FUN_10009004 : pwm.availableForWrite() */ }
+void audioFill() {
+  while (audioHasRoom()) {
+    for (int i = 0; i < 4; i++) {
+      lfo.phase = (lfo.phase + lfo.inc) & 0xFFFF;     // accumulateur de phase 16 bits [OK]
+      int32_t f[2]; synthRender(f, 1);
+      audioWrite((int16_t)(f[0] << 3));               // gauche
+      audioWrite((int16_t)(f[1] << 3));               // droite
+    }
+  }
+}
+
+// ---------- Horloge interne : FUN_10004518 [OK] ----------
+uint32_t bpm = 120;                           // 0x20000ecc : banque 1 / pot 0 (80..160)
+uint32_t lastTick; uint8_t tickCount;         // 0x20001c14 ; 0x20001cc0 (0..3)
+void stepSequencer() { /* TODO FUN_100043b0 : un pas (appelle FUN_10003e90, 32 pas, random, envoie la cmd 4 au coeur 1) */ }
+void clockInternal() {
+  int32_t period = 60000 / bpm;                       // ms par temps : FUN_1000c750(0xEA60, bpm)
+  if (lastTick + period / 16 < millis()) {            // un "tick" = 1/16 de temps
+    lastTick = millis();
+    if (tickCount == 3) { tickCount = 0; stepSequencer(); }   // un pas tous les 4 ticks = une double croche
+    else tickCount++;
+  }
+}
+
+// ---------- Impulsions de declenchement : FUN_10003b40 [OK] ----------
+volatile bool gateOn; uint32_t gateCount;     // 0x20006f96 ; 0x20001cc4
+void gateTask() {                              // appelee a chaque boucle
+  if (!gateOn) return;
+  if (gateCount + 1 < 0x400) gateCount++;     // impulsion de 1024 boucles
+  else { gateOn = false; gateCount = 0; digitalWrite(8, LOW); digitalWrite(25, LOW); digitalWrite(16, LOW); }
+}
+
 uint8_t modeFlag;        // 0x200071a4 : choisit entre deux routines a chaque boucle [?]
 void loop() {            // FUN_100045c0 [OK]
   static uint16_t slow = 0, mid = 0;        // compteurs en RAM : 0x20001ccc et 0x20001cc8
   if (slow + 1 < 0x4000) slow++; else { slow = 0; uiTask(); }   // potentiometres, serie, boutons : toutes les 16384 boucles
   if (mid + 1 < 0x200)   mid++;  else { mid = 0; /* TODO FUN_100036f4 */ }   // toutes les 512 boucles
-  /* TODO FUN_100040fc(...) : a chaque boucle (c'est aussi le rappel enregistre sur l'objet 0x200045f4) */
-  /* TODO FUN_10003b40()    : a chaque boucle */
-  if (modeFlag == 0) { /* TODO FUN_10004518 */ } else { /* TODO FUN_100045b4 */ }
+  audioFill();           // FUN_100040fc : a chaque boucle
+  gateTask();            // FUN_10003b40 : a chaque boucle
+  if (modeFlag == 0) clockInternal();           // FUN_10004518
+  else { uiTask(); /* TODO FUN_1000456c : autre source de declenchement des pas */ }   // FUN_100045b4
 }
