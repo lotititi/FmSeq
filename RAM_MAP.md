@@ -28,6 +28,12 @@
 | 0x20000ec7 | `audioOutVolume` (commandes serie 'x' et 'z') | elevee |
 | 0x20006f97 | `complexity` (commande serie 'v') | elevee |
 | 0x200072aa | `potBank` (0/1) | elevee |
+| 0x20001ccc / 0x20001cc8 | compteurs de `loop()` (periodes 0x4000 et 0x200 boucles) | elevee |
+| 0x200071a4 | drapeau de `loop()` : choisit `FUN_10004518` ou `FUN_100045b4` | moyenne |
+| 0x20002868 | objet moteur sonore (construit dans les initialiseurs de globales, initialise par `FUN_100066bc` dans `setup()`) | moyenne |
+| 0x200045f4 | objet audio (probable `PWMAudio` : `setBuffers(4,32)`, rappel `FUN_100040fc`, `begin()`) | moyenne |
+| 0x20000ed4 | frequence d'echantillonnage ? (passee au moteur et a l'objet audio) | faible |
+| 0x20000ecc, 0x20000e30, 0x20000e2c | valeurs par defaut des pots 0..2 de la banque 1 | moyenne |
 | 0x200072ab | graine aleatoire ? | faible |
 | 0x100199fc | table (min,max) des potentiometres, 2 banques x 8 | elevee |
 
@@ -52,7 +58,7 @@
 |---|---|
 | 0x1000a804 | `main()` Arduino-Pico (detecte setup1/loop1, cree les files, lance le coeur 1) |
 | 0x10004620 | `setup()` (coeur 0) |
-| 0x100045c0 | `loop()` (coeur 0) |
+| 0x100045c0 | `loop()` (coeur 0) : UI toutes les 16384 boucles ; moteur a chaque boucle |
 | 0x100035fc | `setup1()` (coeur 1) : appelle `FUN_1000691c`, init de l'ecran SSD1306 |
 | 0x1000360c | `loop1()` (coeur 1) : depile 2 mots (commande, donnee) puis appelle `FUN_10006b6c` |
 | 0x10006b6c | aiguillage des commandes 0..10 vers des routines d'affichage |
@@ -71,3 +77,20 @@
 | 2, 3, 7, 8 | 7 envoyee par `FUN_10003e90` | aucune (ignorees) | - |
 
 Le coeur 1 ne contient donc que de l'affichage : le moteur sonore est ailleurs (non encore localise).
+
+## Broches (modes lus dans `setup()`, Arduino : 0 INPUT, 1 OUTPUT, 2 INPUT_PULLUP, 3 INPUT_PULLDOWN)
+| GPIO | Mode | Role |
+|---|---|---|
+| 14, 15, 19, 18, 23 | INPUT_PULLUP | boutons 1, 2, 3, 4, 5 (confirme) |
+| 28 | INPUT | entree analogique (ADC2), probablement la sortie du multiplexeur de potentiometres |
+| 4 | INPUT_PULLDOWN | inconnu |
+| 11, 12, 13 | OUTPUT | inconnu (lignes de selection du multiplexeur ?) |
+| 2, 3, 8, 9, 16, 17 | OUTPUT | inconnu (sorties de declenchement ?) |
+| 20 | OUTPUT | voyant, ecrit par le bouton 1 (potBank) |
+| 21 | OUTPUT | voyant, remis a 0 par l'appui long du bouton 3 |
+| 25 | OUTPUT | LED de la carte ? |
+
+## Structure de loop() (coeur 0)
+- Chaque boucle : `FUN_100040fc`, `FUN_10003b40`, puis `FUN_10004518` ou `FUN_100045b4` selon `0x200071a4`.
+- Toutes les 512 boucles : `FUN_100036f4`.
+- Toutes les 16384 boucles : `FUN_100042fc` (potentiometres, console serie, boutons).

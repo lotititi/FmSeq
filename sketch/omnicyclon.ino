@@ -168,15 +168,35 @@ void loop1() {                                      // FUN_1000360c [OK]
   }
 }
 
-void setup() {
-  // Serial.begin(115200) est deja fait par le main() du core [OK]
-  /* TODO : ecran SSD1306 (FUN_10003320 / FUN_1000691c), FUN_10005ac0, FUN_1000907c */
-  b1.begin(14); b2.begin(15); b3.begin(19); b4.begin(18); b5.begin(23);
-}
-
-void loop() {
+void uiTask() {          // FUN_100042fc : appelee toutes les 16384 boucles
   updatePots(potBank);   // FUN_10003c10 ; valeurs mappees stockees a partir de 0x2000434c
   /* TODO : envoi de la commande 5 si potValue[1][0] a change, copie de 7 valeurs, */
   handleSerial();        // FUN_10004174
-  handleButtons();
+  handleButtons();       // FUN_10003900
+}
+
+void setup() {           // FUN_10004620 [OK]
+  // Serial.begin(115200) est deja fait par le main() du core [OK]
+  // Modes Arduino : 0 INPUT, 1 OUTPUT, 2 INPUT_PULLUP, 3 INPUT_PULLDOWN
+  pinMode(13, OUTPUT); pinMode(11, OUTPUT); pinMode(12, OUTPUT);
+  b1.begin(14); b2.begin(15); b3.begin(19); b4.begin(18); b5.begin(23);   // INPUT_PULLUP confirme
+  pinMode(28, INPUT);                       // entree analogique : sortie du multiplexeur de potentiometres [?]
+  const uint8_t outs[] = {2, 3, 9, 16, 17, 21, 20, 25, 8};                 // GPIO 20/21 : voyants [?]
+  for (uint8_t p : outs) pinMode(p, OUTPUT);
+  pinMode(4, INPUT_PULLDOWN);               // role inconnu
+  /* TODO : FUN_100066bc(moteur 0x20002868, frequence d'echantillonnage *0x20000ed4) : init du moteur sonore */
+  /* TODO : objet 0x200045f4 [probable PWMAudio stereo, pin 0] : setBuffers(4, 32), onTransmit(FUN_100040fc), begin() */
+  /* TODO : digitalWrite(12, ?), FUN_10003684, FUN_100036b0, randomSeed(1), FUN_100036d8,
+            "copy" (FUN_10003d98), FUN_100035dc */
+  /* valeurs par defaut de la banque 1 (pots 0..2) retro-converties en brut, puis sendCmd(5, valeur) [OK] */
+}
+
+uint8_t modeFlag;        // 0x200071a4 : choisit entre deux routines a chaque boucle [?]
+void loop() {            // FUN_100045c0 [OK]
+  static uint16_t slow = 0, mid = 0;        // compteurs en RAM : 0x20001ccc et 0x20001cc8
+  if (slow + 1 < 0x4000) slow++; else { slow = 0; uiTask(); }   // potentiometres, serie, boutons : toutes les 16384 boucles
+  if (mid + 1 < 0x200)   mid++;  else { mid = 0; /* TODO FUN_100036f4 */ }   // toutes les 512 boucles
+  /* TODO FUN_100040fc(...) : a chaque boucle (c'est aussi le rappel enregistre sur l'objet 0x200045f4) */
+  /* TODO FUN_10003b40()    : a chaque boucle */
+  if (modeFlag == 0) { /* TODO FUN_10004518 */ } else { /* TODO FUN_100045b4 */ }
 }
