@@ -11,7 +11,8 @@
 | 0x200019f8, 0x20001a10, 0x20001a28, 0x20001a40, 0x20001b4c | boutons b3, b4, b1, b2, b5 (24 octets chacun) | elevee |
 | 0x20001ae8 | `Serial` (USB ; `Serial.begin(115200)` dans `main()`) | elevee |
 | 0x200039d4 | valeur 0..2 du bouton 3 (cmd 9) | moyenne |
-| 0x20003a08 | gros objet d'interface : 10 gammes + 32 libelles (`std::string`) | elevee |
+| 0x20003a08 | gros objet d'interface : 10 gammes + 32 libelles (`std::string`) ; octet a +0xc = potentiometre en cours (cmd 0) | elevee |
+| 0x20000e28 | drapeau lu par `loop1()` : commandes ignorees tant qu'il vaut 0 | moyenne |
 | 0x20004308 | valeurs brutes precedentes des potentiometres (8 x int, par banque) | elevee |
 | 0x200042c8 / 0x2000434c | valeurs mappees des potentiometres (2 copies ; 16 valeurs) | elevee |
 | 0x200045b0 | valeurs brutes courantes des potentiometres | elevee |
@@ -53,5 +54,20 @@
 | 0x10004620 | `setup()` (coeur 0) |
 | 0x100045c0 | `loop()` (coeur 0) |
 | 0x100035fc | `setup1()` (coeur 1) : appelle `FUN_1000691c`, init de l'ecran SSD1306 |
-| 0x1000360c | `loop1()` (coeur 1) : a decompiler (lecteur de la file, moteur) |
+| 0x1000360c | `loop1()` (coeur 1) : depile 2 mots (commande, donnee) puis appelle `FUN_10006b6c` |
+| 0x10006b6c | aiguillage des commandes 0..10 vers des routines d'affichage |
 | 0x1000a728 | point d'entree du coeur 1 (code du core) |
+
+## Commandes coeur 0 -> coeur 1 (table de FUN_10006b6c, decodee a la main)
+| Cmd | Emise par | Routine coeur 1 | Argument |
+|---|---|---|---|
+| 0 | potentiometre change (`FUN_100037e8`) | `strb [ui+0xc]` | index du potentiometre (octet) |
+| 1 | non observee | `FUN_100069d4` (ecran "1 2 3 4 5 6 7 8 9") | aucun |
+| 4 | non observee | `FUN_10006988` | octet |
+| 5 | banque 1 / pot 0 (BPM ?) | `FUN_100067b0` | 16 bits non signe |
+| 6 | index (boutons 4) | `FUN_100067fc` | 16 bits non signe |
+| 9 | bouton 3 (0..2) | `FUN_10006758` (texte "M:") | 16 bits non signe |
+| 10 | `mapSet` (bouton 2) | `FUN_10006700` (texte "S:") | 16 bits signe |
+| 2, 3, 7, 8 | 7 envoyee par `FUN_10003e90` | aucune (ignorees) | - |
+
+Le coeur 1 ne contient donc que de l'affichage : le moteur sonore est ailleurs (non encore localise).

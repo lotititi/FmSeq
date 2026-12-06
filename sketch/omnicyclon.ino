@@ -141,8 +141,32 @@ void handleButtons() {
 // ---------- Coeur 1 : setup1() / loop1() [OK : le main() du core detecte leur presence] ----------
 // FUN_1000a804 = main() Arduino-Pico : appelle Serial.begin(115200), cree les 2 files rp2040.fifo,
 // lance le coeur 1 (pile de 8 Ko), puis setup() = FUN_10004620 et loop() = FUN_100045c0.
+// Le coeur 1 ne fait QUE l'interface d'affichage : il depile des paires (commande, donnee) et les
+// aiguille (FUN_10006b6c, switch 0..10) vers des routines d'affichage. Il ne produit pas le son.
+volatile uint8_t uiEnabled = 0;   // 0x20000e28 : tant qu'il vaut 0, les commandes sont lues puis ignorees [?]
+uint8_t uiPotIndex;               // octet a l'offset 0xc de l'objet d'interface 0x20003a08
+
+void uiCommand(uint32_t cmd, uint32_t data) {      // FUN_10006b6c(ui, cmd, data)
+  switch (cmd) {
+    case 0:  uiPotIndex = data;            break;  // potentiometre en cours de reglage
+    case 1:  /* TODO FUN_100069d4(ui)  : ecran "1 2 3 4 5 6 7 8 9" */ break;
+    case 4:  /* TODO FUN_10006988(ui, (uint8_t)data) */ break;
+    case 5:  /* TODO FUN_100067b0(ui, (uint16_t)data) : valeur banque 1 / pot 0 */ break;
+    case 6:  /* TODO FUN_100067fc(ui, (uint16_t)data) : index -> "long" */ break;
+    case 9:  /* TODO FUN_10006758(ui, (uint16_t)data) : texte "M:" */ break;
+    case 10: /* TODO FUN_10006700(ui, (int16_t)data)  : texte "S:" (mapSet) */ break;
+    default: break;                                // 2, 3, 7, 8 : ignorees par cette table
+  }
+}
+
 void setup1() { /* FUN_100035fc -> FUN_1000691c : init ecran SSD1306 ("SSD1306 allocation failed", "S:", "M:", "1.35") */ }
-void loop1()  { /* TODO FUN_1000360c : lecture de rp2040.fifo (commandes 0,5,6,7,9,10) + affichage [+ son ?] */ }
+void loop1() {                                      // FUN_1000360c [OK]
+  if (rp2040.fifo.available() >= 2) {               // niveau de la file lu sous verrou
+    uint32_t cmd  = rp2040.fifo.pop();              // FUN_10003302 = rp2040.fifo.pop() [probable]
+    uint32_t data = rp2040.fifo.pop();
+    if (uiEnabled) uiCommand(cmd, data);
+  }
+}
 
 void setup() {
   // Serial.begin(115200) est deja fait par le main() du core [OK]
